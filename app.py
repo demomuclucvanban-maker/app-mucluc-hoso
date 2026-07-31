@@ -107,7 +107,7 @@ with tab1:
                                 prompt
                             ])
                             
-                            # Làm sạch chuỗi JSON bằng Regex để tránh lỗi cú pháp
+                            # Làm sạch chuỗi JSON bằng Regex
                             raw_text = response.text.strip()
                             clean_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.MULTILINE)
                             data = json.loads(clean_json)
@@ -149,7 +149,7 @@ with tab1:
 # === TAB 2: KHUNG NHẬP ĐĂNG KÝ/VĂN BẢN NHIỀU DÒNG ===
 with tab2:
     st.subheader("📋 Nhập Đăng Ký Văn Bản Hàng Loạt (Mỗi dòng 1 mục)")
-    st.caption("Mẹo: Ní có thể copy danh sách gồm nhiều dòng dán vào đây. Cú pháp: `Số VB | Nội dung | Tác giả | Số tờ`")
+    st.caption("Mẹo: Copy danh sách gồm nhiều dòng dán vào đây. Cú pháp: `Số VB | Nội dung | Tác giả | Số tờ`")
     
     with st.form("quick_input_form"):
         manual_text = st.text_area(
@@ -162,7 +162,8 @@ with tab2:
         submit_btn = st.form_submit_button("✅ Thêm Vào Bảng Dữ Liệu Tổng")
         
         if submit_btn and manual_text.strip():
-            lines = [line.strip() for line.strip().split("\n") if line.strip()]
+            # Đã sửa lỗi cú pháp vòng lặp ở đây
+            lines = [line.strip() for line in manual_text.strip().split("\n") if line.strip()]
             new_rows = []
             
             for i, line in enumerate(lines):
