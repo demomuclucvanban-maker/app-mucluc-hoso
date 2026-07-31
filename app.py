@@ -4,6 +4,7 @@ import pandas as pd
 import json
 import time
 import io
+import re
 import fitz  # PyMuPDF
 
 st.set_page_config(page_title="Tạo Mục Lục Hồ Sơ Siêu Tốc", layout="wide")
@@ -106,4 +107,145 @@ with tab1:
                                 prompt
                             ])
                             
-                            raw_text = response.text.strip().replace("```json", "").replace("
+                            # Làm sạch chuỗi JSON bằng Regex để tránh lỗi cú pháp
+                            raw_text = response.text.strip()
+                            clean_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.MULTILINE)
+                            data = json.loads(clean_json)
+                            
+                            for row in data:
+                                row["File_Nguồn"] = file.name
+                                all_results.append(row)
+                                
+                            st.session_state["key_usage"][active_key] = st.session_state["key_usage"].get(active_key, 0) + 1
+                            success = True
+                            time.sleep(4)  # Nghỉ chống 429
+                            
+                        except Exception as e:
+                            err_msg = str(e)
+                            if "429" in err_msg or "quota" in err_msg.lower():
+                                current_key_idx += 1
+                                status_text.warning(f"🔄 Key số {(current_key_idx - 1) % len(api_keys) + 1} đụng hạn mức, tự chuyển Key...")
+                                time.sleep(3)
+                            else:
+                                status_text.error(f"❌ Lỗi ở file {file.name}: {e}")
+                                break
+                        
+                        attempts += 1
+                    
+                    progress_bar.progress((idx + 1) / total_files)
+
+                if all_results:
+                    status_text.success("🎉 PHÂN TÍCH HOÀN TẤT!")
+                    df_new = pd.DataFrame(all_results)
+                    
+                    cols = ["File_Nguồn", "STT", "SoVanBan", "NoiDung", "TacGia", "TrangBatDau", "SoTo", "GhiChu"]
+                    existing_cols = [c for c in cols if c in df_new.columns]
+                    df_new = df_new[existing_cols]
+                    df_new.columns = ["File PDF", "STT", "Số văn bản", "Nội dung văn bản", "Tác giả", "Trang bắt đầu", "Số tờ", "Ghi chú"]
+                    
+                    st.session_state["df_batch_data"] = pd.concat([st.session_state["df_batch_data"], df_new], ignore_index=True)
+                    st.session_state["uploaded_files_dict"].update({f.name: f.getvalue() for f in uploaded_files})
+
+# === TAB 2: KHUNG NHẬP ĐĂNG KÝ/VĂN BẢN NHIỀU DÒNG ===
+with tab2:
+    st.subheader("📋 Nhập Đăng Ký Văn Bản Hàng Loạt (Mỗi dòng 1 mục)")
+    st.caption("Mẹo: Ní có thể copy danh sách gồm nhiều dòng dán vào đây. Cú pháp: `Số VB | Nội dung | Tác giả | Số tờ`")
+    
+    with st.form("quick_input_form"):
+        manual_text = st.text_area(
+            "Nhập/Dán danh sách văn bản vào khung dưới đây:",
+            height=180,
+            placeholder="123/QĐ-UBND | Phê duyệt dự án A | UBND Tỉnh | 2\n45/TB-STNMT | Thông báo kiểm tra đất | Sở TNMT | 1\n..."
+        )
+        file_label = st.text_input("Gắn tên File PDF tương ứng (nếu có):", value="ThuCong.pdf")
+        
+        submit_btn = st.form_submit_button("✅ Thêm Vào Bảng Dữ Liệu Tổng")
+        
+        if submit_btn and manual_text.strip():
+            lines = [line.strip() for line.strip().split("\n") if line.strip()]
+            new_rows = []
+            
+            for i, line in enumerate(lines):
+                parts = [p.strip() for p in line.split("|")]
+                so_vb = parts[0] if len(parts) > 0 else f"VB-{i+1}"
+                noi_dung = parts[1] if len(parts) > 1 else line
+                tac_gia = parts[2] if len(parts) > 2 else ""
+                so_to = parts[3] if len(parts) > 3 else "1"
+                
+                new_rows.append({
+                    "File PDF": file_label,
+                    "STT": i + 1,
+                    "Số văn bản": so_vb,
+                    "Nội dung văn bản": noi_dung,
+                    "Tác giả": tac_gia,
+                    "Trang bắt đầu": 1,
+                    "Số tờ": so_to,
+                    "Ghi chú": "Nhập thủ công"
+                })
+            
+            df_manual = pd.DataFrame(new_rows)
+            st.session_state["df_batch_data"] = pd.concat([st.session_state["df_batch_data"], df_manual], ignore_index=True)
+            st.success(f"🎉 Đã thêm thành công {len(lines)} dòng vào bảng tổng!")
+
+# --- GIAO DIỆN SOI VĂN BẢN SONG SONG (SIDE-BY-SIDE) ---
+if not st.session_state["df_batch_data"].empty:
+    st.divider()
+    st.subheader("🔍 Màn Hình Đối Chiếu & Sửa Dữ Liệu Song Song")
+    
+    col_left, col_right = st.columns([1.2, 1])
+    
+    with col_left:
+        st.markdown("### ✏️ Bảng Dữ Liệu Mục Lục Tổng")
+        edited_df = st.data_editor(
+            st.session_state["df_batch_data"], 
+            num_rows="dynamic", 
+            use_container_width=True,
+            key="main_editor"
+        )
+        st.session_state["df_batch_data"] = edited_df
+        
+        buffer = io.BytesIO()
+        with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
+            edited_df.to_excel(writer, index=False)
+        buffer.seek(0)
+        
+        st.download_button(
+            label="📊 Tải file Excel Mục Lục Hoàn Chỉnh",
+            data=buffer,
+            file_name="Muc_Luc_Ho_So.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+
+    with col_right:
+        st.markdown("### 🖼️ Xem Trước Trang PDF Tương Ứng")
+        
+        if not edited_df.empty:
+            list_options = [
+                f"Dòng {i+1}: [{row['File PDF']}] {row['Số văn bản']} - {row['Nội dung văn bản']}" 
+                for i, row in edited_df.iterrows()
+            ]
+            selected_idx = st.selectbox("👉 Chọn văn bản bạn muốn đối chiếu mặt chữ:", range(len(list_options)), format_func=lambda x: list_options[x])
+            
+            selected_row = edited_df.iloc[selected_idx]
+            selected_file = selected_row.get("File PDF")
+            
+            try:
+                page_to_show = int(selected_row.get("Trang bắt đầu", 1))
+            except:
+                page_to_show = 1
+
+            if selected_file in st.session_state["uploaded_files_dict"]:
+                pdf_bytes = st.session_state["uploaded_files_dict"][selected_file]
+                doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+                total_pages = len(doc)
+                
+                page_to_show = max(1, min(page_to_show, total_pages))
+                
+                page = doc.load_page(page_to_show - 1)
+                pix = page.get_pixmap(dpi=150)
+                img_bytes = pix.tobytes("png")
+                
+                st.info(f"📄 Đang hiển thị: **Trang {page_to_show}/{total_pages}** của file `{selected_file}`")
+                st.image(img_bytes, use_column_width=True)
+            else:
+                st.warning("💡 Dòng này được nhập thủ công hoặc chưa tải file PDF tương ứng.")
