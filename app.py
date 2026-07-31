@@ -22,6 +22,9 @@ if "df_batch_data" not in st.session_state:
 if "uploaded_files_dict" not in st.session_state:
     st.session_state["uploaded_files_dict"] = {}
 
+if "selected_row_idx" not in st.session_state:
+    st.session_state["selected_row_idx"] = 0
+
 # --- SIDEBAR: NHẬP API KEY & TRẠNG THÁI ---
 st.sidebar.header("⚙️ Cấu hình API Keys")
 st.sidebar.write("💡 *Mẹo: Nhập nhiều Key từ các Gmail khác nhau để cày liên tục!*")
@@ -162,7 +165,6 @@ with tab2:
         submit_btn = st.form_submit_button("✅ Thêm Vào Bảng Dữ Liệu Tổng")
         
         if submit_btn and manual_text.strip():
-            # Đã sửa lỗi cú pháp vòng lặp ở đây
             lines = [line.strip() for line in manual_text.strip().split("\n") if line.strip()]
             new_rows = []
             
@@ -188,65 +190,122 @@ with tab2:
             st.session_state["df_batch_data"] = pd.concat([st.session_state["df_batch_data"], df_manual], ignore_index=True)
             st.success(f"🎉 Đã thêm thành công {len(lines)} dòng vào bảng tổng!")
 
-# --- GIAO DIỆN SOI VĂN BẢN SONG SONG (SIDE-BY-SIDE) ---
+# --- GIAO DIỆN SOI VĂN BẢN SONG SONG & SỬA TRỰC TIẾP ---
 if not st.session_state["df_batch_data"].empty:
     st.divider()
-    st.subheader("🔍 Màn Hình Đối Chiếu & Sửa Dữ Liệu Song Song")
+    st.subheader("🔍 Soi Ảnh Văn Bản & Hiệu Chỉnh Thông Tin Trực Tiếp")
     
-    col_left, col_right = st.columns([1.2, 1])
+    df_current = st.session_state["df_batch_data"]
+    total_rows = len(df_current)
+
+    # Nút điều hướng duyệt dòng nhanh
+    col_nav1, col_nav2, col_nav3 = st.columns([1, 3, 1])
     
-    with col_left:
-        st.markdown("### ✏️ Bảng Dữ Liệu Mục Lục Tổng")
-        edited_df = st.data_editor(
-            st.session_state["df_batch_data"], 
-            num_rows="dynamic", 
-            use_container_width=True,
-            key="main_editor"
-        )
-        st.session_state["df_batch_data"] = edited_df
-        
-        buffer = io.BytesIO()
-        with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
-            edited_df.to_excel(writer, index=False)
-        buffer.seek(0)
-        
-        st.download_button(
-            label="📊 Tải file Excel Mục Lục Hoàn Chỉnh",
-            data=buffer,
-            file_name="Muc_Luc_Ho_So.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        )
+    with col_nav1:
+        if st.button("◀ Dòng Trước") and st.session_state["selected_row_idx"] > 0:
+            st.session_state["selected_row_idx"] -= 1
+            st.rerun()
 
-    with col_right:
-        st.markdown("### 🖼️ Xem Trước Trang PDF Tương Ứng")
-        
-        if not edited_df.empty:
-            list_options = [
-                f"Dòng {i+1}: [{row['File PDF']}] {row['Số văn bản']} - {row['Nội dung văn bản']}" 
-                for i, row in edited_df.iterrows()
-            ]
-            selected_idx = st.selectbox("👉 Chọn văn bản bạn muốn đối chiếu mặt chữ:", range(len(list_options)), format_func=lambda x: list_options[x])
-            
-            selected_row = edited_df.iloc[selected_idx]
-            selected_file = selected_row.get("File PDF")
-            
-            try:
-                page_to_show = int(selected_row.get("Trang bắt đầu", 1))
-            except:
-                page_to_show = 1
+    with col_nav3:
+        if st.button("Dòng Tiếp ▶") and st.session_state["selected_row_idx"] < total_rows - 1:
+            st.session_state["selected_row_idx"] += 1
+            st.rerun()
 
-            if selected_file in st.session_state["uploaded_files_dict"]:
-                pdf_bytes = st.session_state["uploaded_files_dict"][selected_file]
-                doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-                total_pages = len(doc)
+    list_options = [
+        f"Dòng {i+1}/{total_rows}: [{row['File PDF']}] - {row['Số văn bản']} - {row['Nội dung văn bản']}" 
+        for i, row in df_current.iterrows()
+    ]
+    
+    with col_nav2:
+        selected_idx = st.selectbox(
+            "👉 Chọn dòng văn bản cần kiểm tra:", 
+            range(total_rows), 
+            index=st.session_state["selected_row_idx"],
+            format_func=lambda x: list_options[x]
+        )
+        st.session_state["selected_row_idx"] = selected_idx
+
+    # Chia 2 cột: Bên trái là Form Chỉnh Sửa Trực Tiếp, Bên phải là Ảnh PDF
+    col_form, col_pdf = st.columns([1, 1])
+    
+    row_data = df_current.iloc[selected_idx]
+
+    with col_form:
+        st.markdown(f"### ✏️ Sửa Thông Tin Dòng **{selected_idx + 1}**")
+        
+        with st.form(f"edit_form_{selected_idx}"):
+            c1, c2 = st.columns(2)
+            stt_val = c1.number_input("STT:", value=int(row_data.get("STT", selected_idx + 1)))
+            so_vb_val = c2.text_input("Số văn bản:", value=str(row_data.get("Số văn bản", "")))
+            
+            noi_dung_val = st.text_area("Nội dung văn bản:", value=str(row_data.get("Nội dung văn bản", "")), height=100)
+            tac_gia_val = st.text_input("Tác giả / Cơ quan ban hành:", value=str(row_data.get("Tác giả", "")))
+            
+            c3, c4 = st.columns(2)
+            trang_bd_val = c3.number_input("Trang bắt đầu (trong PDF):", value=int(row_data.get("Trang bắt đầu", 1)), min_value=1)
+            so_to_val = c4.text_input("Số tờ:", value=str(row_data.get("Số tờ", "1")))
+            
+            ghi_chu_val = st.text_input("Ghi chú:", value=str(row_data.get("Ghi chú", "")))
+            
+            save_btn = st.form_submit_button("💾 Lưu Thay Đổi Cho Dòng Này")
+            
+            if save_btn:
+                st.session_state["df_batch_data"].at[selected_idx, "STT"] = stt_val
+                st.session_state["df_batch_data"].at[selected_idx, "Số văn bản"] = so_vb_val
+                st.session_state["df_batch_data"].at[selected_idx, "Nội dung văn bản"] = noi_dung_val
+                st.session_state["df_batch_data"].at[selected_idx, "Tác giả"] = tac_gia_val
+                st.session_state["df_batch_data"].at[selected_idx, "Trang bắt đầu"] = trang_bd_val
+                st.session_state["df_batch_data"].at[selected_idx, "Số tờ"] = so_to_val
+                st.session_state["df_batch_data"].at[selected_idx, "Ghi chú"] = ghi_chu_val
                 
-                page_to_show = max(1, min(page_to_show, total_pages))
-                
-                page = doc.load_page(page_to_show - 1)
-                pix = page.get_pixmap(dpi=150)
-                img_bytes = pix.tobytes("png")
-                
-                st.info(f"📄 Đang hiển thị: **Trang {page_to_show}/{total_pages}** của file `{selected_file}`")
-                st.image(img_bytes, use_column_width=True)
-            else:
-                st.warning("💡 Dòng này được nhập thủ công hoặc chưa tải file PDF tương ứng.")
+                st.success(f"✅ Đã lưu cập nhật cho dòng {selected_idx + 1}!")
+                st.rerun()
+
+    with col_pdf:
+        st.markdown("### 🖼️ Hình Ảnh Văn Bản Đối Chiếu")
+        selected_file = row_data.get("File PDF")
+        
+        try:
+            page_to_show = int(trang_bd_val)
+        except:
+            page_to_show = 1
+
+        if selected_file in st.session_state["uploaded_files_dict"]:
+            pdf_bytes = st.session_state["uploaded_files_dict"][selected_file]
+            doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+            total_pages = len(doc)
+            
+            page_to_show = max(1, min(page_to_show, total_pages))
+            
+            page = doc.load_page(page_to_show - 1)
+            pix = page.get_pixmap(dpi=150)
+            img_bytes = pix.tobytes("png")
+            
+            st.info(f"📄 Đang soi trang **{page_to_show}/{total_pages}** của file `{selected_file}`")
+            st.image(img_bytes, use_column_width=True)
+        else:
+            st.warning("💡 Dòng này được nhập thủ công hoặc file PDF tương ứng chưa được tải lên.")
+
+    # --- BẢNG DỮ LIỆU TỔNG VÀ NÚT TẢI EXCEL Ở DƯỚI ---
+    st.divider()
+    st.markdown("### 📊 Bảng Mục Lục Hồ Sơ Tổng Tự Động Cập Nhật")
+    
+    edited_df = st.data_editor(
+        st.session_state["df_batch_data"], 
+        num_rows="dynamic", 
+        use_container_width=True,
+        key="main_editor"
+    )
+    st.session_state["df_batch_data"] = edited_df
+    
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
+        edited_df.to_excel(writer, index=False)
+    buffer.seek(0)
+    
+    st.download_button(
+        label="📥 Tải File Excel Mục Lục Hoàn Chỉnh",
+        data=buffer,
+        file_name="Muc_Luc_Ho_So_Da_Kiem_Tra.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
