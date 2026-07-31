@@ -49,8 +49,23 @@ if uploaded_files:
                 genai.configure(api_key=active_key)
                 
                 try:
-                    # Đường dẫn model chuẩn xác chuẩn API v1beta
-                    model = genai.GenerativeModel('models/gemini-1.5-flash')
+                    # Tự động lấy danh sách model khả thi từ Google API để tránh lỗi 404
+                    available_models = [
+                        m.name for m in genai.list_models() 
+                        if 'generateContent' in m.supported_generation_methods
+                    ]
+                    
+                    # Ưu tiên tìm các model flash / 1.5 / 2.0 hoạt động tốt nhất
+                    selected_model = None
+                    for m_name in available_models:
+                        if 'flash' in m_name and ('1.5' in m_name or '2.0' in m_name or 'latest' in m_name):
+                            selected_model = m_name
+                            break
+                    
+                    if not selected_model:
+                        selected_model = available_models[0] if available_models else 'models/gemini-1.5-flash-latest'
+
+                    model = genai.GenerativeModel(selected_model)
                     
                     prompt = """
                     Đọc file PDF đính kèm và trích xuất danh mục các văn bản thành danh sách JSON gồm đúng các trường sau:
