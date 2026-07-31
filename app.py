@@ -13,7 +13,8 @@ st.title("⚡ Ứng Dụng Tạo Mục Lục Hồ Sơ Hàng Loạt (FREE & FAST)
 st.sidebar.header("⚙️ Cấu hình API Keys")
 st.sidebar.write("💡 *Mẹo: Nhập 2-3 API Key (mỗi dòng 1 key) từ các Gmail khác nhau để chạy liên tục!*")
 
-keys_input = st.sidebar.text_area("Nhập danh sách API Keys (mỗi dòng 1 key):", type="password", height=120)
+# Đã bỏ type="password" bị lỗi ở dòng này
+keys_input = st.sidebar.text_area("Nhập danh sách API Keys (mỗi dòng 1 key):", height=120)
 api_keys = [k.strip() for k in keys_input.split("\n") if k.strip()]
 
 if not api_keys:
@@ -107,7 +108,6 @@ if uploaded_files:
             df.columns = ["File PDF", "STT", "Số văn bản", "Nội dung văn bản", "Tác giả", "Số tờ", "Ghi chú"]
             
             st.session_state["df_batch_data"] = df
-            # Lưu dữ liệu file PDF vào session để xem ảnh
             st.session_state["uploaded_files_dict"] = {f.name: f.getvalue() for f in uploaded_files}
 
 # --- BẢNG SỬA & XUẤT EXCEL TỔNG HỢP ---
