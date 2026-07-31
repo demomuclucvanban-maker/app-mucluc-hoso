@@ -49,8 +49,8 @@ if uploaded_files:
                 genai.configure(api_key=active_key)
                 
                 try:
-                    # Gọi trực tiếp model gemini-1.5-flash chuẩn & ổn định nhất
-                    model = genai.GenerativeModel('gemini-1.5-flash')
+                    # Đường dẫn model chuẩn xác chuẩn API v1beta
+                    model = genai.GenerativeModel('models/gemini-1.5-flash')
                     
                     prompt = """
                     Đọc file PDF đính kèm và trích xuất danh mục các văn bản thành danh sách JSON gồm đúng các trường sau:
