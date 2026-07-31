@@ -13,7 +13,6 @@ st.title("⚡ Ứng Dụng Tạo Mục Lục Hồ Sơ Hàng Loạt (FREE & FAST)
 st.sidebar.header("⚙️ Cấu hình API Keys")
 st.sidebar.write("💡 *Mẹo: Nhập 2-3 API Key (mỗi dòng 1 key) từ các Gmail khác nhau để chạy liên tục!*")
 
-# Đã bỏ type="password" bị lỗi ở dòng này
 keys_input = st.sidebar.text_area("Nhập danh sách API Keys (mỗi dòng 1 key):", height=120)
 api_keys = [k.strip() for k in keys_input.split("\n") if k.strip()]
 
@@ -50,11 +49,8 @@ if uploaded_files:
                 genai.configure(api_key=active_key)
                 
                 try:
-                    all_models = [m.name for m in genai.list_models() if 'generateContent' in m.supported_generation_methods]
-                    candidate = [m for m in all_models if 'flash' in m or 'pro' in m]
-                    selected_model = candidate[0] if candidate else all_models[0]
-                    
-                    model = genai.GenerativeModel(selected_model)
+                    # Gọi trực tiếp model gemini-1.5-flash chuẩn & ổn định nhất
+                    model = genai.GenerativeModel('gemini-1.5-flash')
                     
                     prompt = """
                     Đọc file PDF đính kèm và trích xuất danh mục các văn bản thành danh sách JSON gồm đúng các trường sau:
@@ -96,7 +92,7 @@ if uploaded_files:
                 attempts += 1
             
             progress_bar.progress((idx + 1) / total_files)
-            time.sleep(2)
+            time.sleep(1)
 
         if all_results:
             status_text.success("🎉 PHÂN TÍCH HOÀN TẤT!")
